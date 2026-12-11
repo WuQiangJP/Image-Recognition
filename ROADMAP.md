@@ -22,6 +22,7 @@
 
 ## 最近完成
 
+- 2026-12-12 02:15 仓库首页多语言化：`README.md` 改为英文首页，新增 `README.zh-CN.md` 与 `README.ja.md`，三个页面互相提供 English／中文／日本語 链接；本地文档链接检查通过
 - 2026-12-12 02:08 GitHub 公共仓库备份完成：`https://github.com/WuQiangJP/Image-Recognition`，默认分支 `main`，首次发布提交 `ee2b22b`。公开前完成全文密钥、绝对路径、环境文件和发布面检查；远端 49 个文件与本地提交逐路径、逐 blob SHA-256 一致，未包含 `.tmp/`、依赖目录、真实模型或凭据
 - 2026-12-12 02:01 修复第三次审计低危问题并完成重新审计：无效图片解码失败后保持模型就绪并可立即重试；`.gitignore` 增加 `.env` 与示例文件例外；新增 Playwright 浏览器集成测试和对抗夹具生成脚本。`npm run test:all` 23 项单元测试与 12 项浏览器测试全部通过，`npm run check`、`npm run deploy:dry`、`npm audit` 通过；真实 PatchCore 回归分数 4.3908、热图峰值 4.2778。独立审计结论为通过，无高、中危或阻断性问题
 - 2026-12-12 01:25 用真实 PatchCore bottle 权重完成端到端验证：将上游 backbone 与 kNN 合并为 96 MiB 单模型（CC BY-NC-SA 4.0，仅非商业），通过浏览器文件输入加载约 2.3 秒，224×224 合成图片推理约 2.6 秒，分数 4.3908、阈值 1.9728、热图峰值 4.2778，结果区和 Canvas 正常显示。未使用 MVTec 样品，不据此声明准确率；验证文件仅在 `.tmp/validation/patchcore/`
