@@ -4,6 +4,8 @@
 
 Run ONNX anomaly detection models locally in the browser and visualize anomaly scores and heatmaps. Models and images are never uploaded, and the application does not depend on cloud inference or a database.
 
+Live demo: <https://ir.darkdragon.me/>
+
 ## Usage
 
 1. Prepare one `.onnx` model and one `.json` configuration file according to the [model contract](docs/model-contract.md).

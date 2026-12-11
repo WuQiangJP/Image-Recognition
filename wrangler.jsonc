@@ -2,6 +2,16 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "image-recognition",
   "compatibility_date": "2026-12-12",
+  "upload_source_maps": false,
+  "observability": {
+    "enabled": false
+  },
+  "routes": [
+    {
+      "pattern": "ir.darkdragon.me",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./public"
   }

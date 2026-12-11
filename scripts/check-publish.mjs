@@ -26,7 +26,7 @@ async function walk(dir) {
       const rel = relative(root, path);
       if (info.size > maxFileBytes) findings.push(`${rel}: ${info.size} bytes exceeds Cloudflare 25 MiB file limit`);
       const ext = extname(entry.name).toLowerCase();
-      if (!allowedExtensions.has(ext)) findings.push(`${rel}: unexpected extension`);
+      if (rel !== '_headers' && !allowedExtensions.has(ext)) findings.push(`${rel}: unexpected extension`);
       const data = await readFile(path, 'utf8').catch(() => '');
       for (const pattern of forbidden) if (pattern.test(data)) findings.push(`${rel}: matched ${pattern}`);
     }

@@ -4,6 +4,8 @@
 
 在浏览器本地运行 ONNX 异常检测模型，显示异常分数和热图。模型和图片不上传，不依赖云端推理或数据库。
 
+在线演示：<https://ir.darkdragon.me/>
+
 ## 使用方式
 
 1. 按 [模型契约](docs/model-contract.md) 准备一个 `.onnx` 模型和一个 `.json` 配置。
