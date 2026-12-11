@@ -1,0 +1,17 @@
+# 第三方许可
+
+本项目自身的代码使用 [MIT License](LICENSE)。
+
+发布目录包含 `onnxruntime-web` 1.31.1 的 JavaScript 和 WASM 运行时：
+
+- 项目：ONNX Runtime
+- 版权：Copyright (c) Microsoft Corporation
+- 许可：MIT License
+- 完整许可：[licenses/ONNXRUNTIME-LICENSE.txt](licenses/ONNXRUNTIME-LICENSE.txt)
+- 第三方声明：[licenses/ONNXRUNTIME-THIRD-PARTY-NOTICES.txt](licenses/ONNXRUNTIME-THIRD-PARTY-NOTICES.txt)
+
+构建依赖 `esbuild` 仅在开发期使用，不进入发布目录。其许可见 `node_modules/esbuild/LICENSE.md`。
+
+本项目不包含第三方模型权重。用户或演示模型来自上游项目时，模型权重适用其各自的许可和数据使用条件，不因本项目代码使用 MIT 而改变。
+
+公开演示 PatchCore 权重由 MVTec AD 派生，遵循 CC BY-NC-SA 4.0，仅限非商业使用。详见 [docs/training.md](docs/training.md)。

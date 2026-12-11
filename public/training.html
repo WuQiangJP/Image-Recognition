@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>训练与格式说明 | 本地异常检测</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="shell doc-page">
+    <nav class="doc-nav"><a href="./index.html">← 返回检测平台</a></nav>
+    <header class="doc-hero">
+      <p class="eyebrow">MODEL PREPARATION</p>
+      <h1>训练与格式说明</h1>
+      <p class="lede">本站不训练模型。训练在上游项目或你的电脑、Colab 等外部环境完成，之后把模型整理为本站契约格式。</p>
+      <div class="notice">本站不上传模型或图片，不做云训练，也不提供“未训练模型”文件。</div>
+    </header>
+
+    <section class="panel doc-section">
+      <p class="step-label">01 / 来源</p>
+      <h2>模型从哪里来</h2>
+      <div class="doc-grid">
+        <article>
+          <h3>公开演示模型</h3>
+          <p>用于快速体验检测和热图。模型由上游作者准备，本站不参与训练。</p>
+          <p><a href="https://huggingface.co/yandyassine/patchcore-mvtec-ad">PatchCore 浏览器 ONNX 权重</a><br>
+          <a href="https://github.com/yandouziyassine/COMPUTER-VISION-PROJECT-LIBRARY">上游代码仓库</a></p>
+          <p class="small">权重为 CC BY-NC-SA 4.0，仅限非商业使用。上游是双模型流程，预处理为短边缩放加中心裁剪，不能直接符合本站契约。</p>
+        </article>
+        <article>
+          <h3>自己训练</h3>
+          <p>推荐使用 <a href="https://github.com/open-edge-platform/anomalib">Anomalib</a> 2.9.1，代码许可为 Apache-2.0。</p>
+          <pre><code>pip install "anomalib[cpu]==2.9.1"</code></pre>
+          <p><strong>PatchCore：</strong>不需要梯度训练，用正常样品建立特征库，CPU 也可以尝试。</p>
+          <p><strong>EfficientAD-S：</strong>需要真实训练，建议使用 GPU。Colab T4 上单类别约 1 至 3 小时。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel doc-section">
+      <p class="step-label">02 / 数据</p>
+      <h2>只学习正常样品</h2>
+      <pre><code>sample/
+└─ bottle/
+   ├─ train/
+   │  └─ good/        # 只放正常样品
+   ├─ test/
+   │  ├─ good/
+   │  └─ defect_type/ # 用于验证
+   └─ ground_truth/   # 缺陷区域掩码，可选</code></pre>
+      <ul>
+        <li>固定相机、光照、距离和背景，避免把拍摄差异当成缺陷。</li>
+        <li>训练集只放正常样品，并覆盖允许的外观波动。</li>
+        <li>验证集应包含已知不良品，用于评估漏检率、误检率和阈值。</li>
+        <li>公开数据集和模型权重的许可必须分别核对，不随仓库擅自分发图片。</li>
+      </ul>
+      <p class="small">MVTec AD：<a href="https://www.mvtec.com/company/research/datasets/mvtec-ad">官方数据集页面</a>。演示用途仍需遵守其非商业许可。</p>
+    </section>
+
+    <section class="panel doc-section">
+      <p class="step-label">03 / 上游</p>
+      <h2>训练方式</h2>
+      <h3>PatchCore 特征拟合</h3>
+      <pre><code>from anomalib.data import MVTecAD
+from anomalib.engine import Engine
+from anomalib.models import Patchcore
+
+datamodule = MVTecAD(root="./datasets/MVTecAD", category="bottle")
+model = Patchcore()
+engine = Engine(max_epochs=1, accelerator="cpu")
+engine.fit(model=model, datamodule=datamodule)</code></pre>
+      <p>PatchCore 的主要过程是提取正常特征、筛选 coreset、建立正常特征库，不是从零训练神经网络。</p>
+
+      <h3>EfficientAD-S 训练</h3>
+      <p>需要训练学生网络和自编码器。论文使用 70,000 iterations；具体参数和版本兼容性以上游文档为准。Vela 当前只有 2 核 CPU、无 GPU，不适合完整训练，建议在 Colab 或 Kaggle 完成。</p>
+      <p class="small">Anomalib 代码是 Apache-2.0，但预训练教师权重的许可仍在澄清，不能把代码许可自动套用到权重。仅做学习和非商业演示时也必须保留来源与限制说明。</p>
+      <p class="small">上游：
+        <a href="https://github.com/nelson1425/EfficientAD">EfficientAD</a> ·
+        <a href="https://anomalib.readthedocs.io/en/latest/markdown/get_started/anomalib.html">Anomalib 入门</a> ·
+        <a href="https://anomalib.readthedocs.io/en/latest/markdown/guides/reference/cli">Anomalib CLI</a>
+      </p>
+    </section>
+
+    <section class="panel doc-section">
+      <p class="step-label">04 / 导出</p>
+      <h2>导出 ONNX</h2>
+      <pre><code>engine.export(
+    model=model,
+    export_type="onnx",
+    ckpt_path="path/to/model.ckpt",
+    input_size=(256, 256),
+)</code></pre>
+      <p>上游默认导出结果不一定符合本站契约。当前项目不提供自动转换器，需要模型作者确认输入输出名称、形状和预处理。平台不会为了兼容未知模型而放宽校验。</p>
+      <p class="small">Anomalib 常见输出名为 <code>pred_score</code>、<code>pred_label</code>、<code>anomaly_map</code>、<code>pred_mask</code>。把 JSON 的 score 和 map 指向实际存在的两个输出。额外输出必须为静态数值张量并计入总元素预算；平台只请求 score 和 map，建议导出时移除不需要的输出。</p>
+      <p><a href="https://anomalib.readthedocs.io/en/latest/markdown/guides/reference/deploy">Anomalib 导出文档</a></p>
+    </section>
+
+    <section class="panel doc-section" id="format">
+      <p class="step-label">05 / 本站</p>
+      <h2>需要的两个文件</h2>
+      <div class="format-grid">
+        <div>
+          <h3>model.onnx</h3>
+          <ul>
+            <li>单个自包含 ONNX 文件</li>
+            <li>单个输入，float32，静态形状 <code>[1,3,H,W]</code></li>
+            <li>输入名称与配置一致，RGB 通道</li>
+            <li>一个分数输出，一个二维热图输出</li>
+            <li>热图最多 4,194,304 元素，所有输出合计最多 16,777,216 元素</li>
+            <li>不引用外部权重，不使用自定义算子</li>
+            <li>计算输入最多 4,194,304 像素</li>
+          </ul>
+        </div>
+        <div>
+          <h3>model.json</h3>
+          <pre><code>{
+  "format": "image-recognition-anomaly",
+  "version": 1,
+  "input": {
+    "name": "image",
+    "shape": [1, 3, 256, 256]
+  },
+  "preprocessing": {
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225]
+  },
+  "outputs": {
+    "score": "anomaly_score",
+    "map": "anomaly_map"
+  },
+  "threshold": 0.35
+}</code></pre>
+        </div>
+      </div>
+      <p><a href="./docs/model-contract.md">查看完整模型契约 v1</a></p>
+    </section>
+
+    <section class="panel doc-section">
+      <p class="step-label">06 / 检查</p>
+      <h2>加载前检查</h2>
+      <ol>
+        <li>ONNX 输入名称和静态形状与配置一致。</li>
+        <li>输入为 float32，预处理与训练时一致。</li>
+        <li>分数为单个有限数值，热图尺寸和元素数匹配。</li>
+        <li>分数和热图没有 NaN 或 Infinity。</li>
+        <li>阈值来自独立验证集，不只观察训练集。</li>
+        <li>在浏览器实际加载一次，确认没有外部权重或外部请求。</li>
+      </ol>
+      <p class="small">平台会拒绝不符合契约的模型，这是预期行为。</p>
+    </section>
+
+    <footer>
+      <p>本站平台代码不包含第三方模型权重。你提供的模型由你负责来源、许可和准确性。</p>
+      <p>不得把公开可见的模型写成可商用；代码、权重和数据集许可必须分别记录。</p>
+      <p><a href="./licenses/index.html">许可与第三方声明</a> · <a href="./docs/model-contract.md">模型契约</a></p>
+    </footer>
+  </main>
+</body>
+</html>

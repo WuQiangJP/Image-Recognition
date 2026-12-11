@@ -1,0 +1,24 @@
+{
+  "name": "image-recognition",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build:worker": "node scripts/build-worker.mjs",
+    "dev": "npm run build:worker && node scripts/serve.mjs",
+    "test": "node --test tests/contract.test.js tests/image.test.js",
+    "test:browser": "npm run build:worker && node --test tests/browser.test.js",
+    "test:all": "npm test && npm run test:browser",
+    "check": "node scripts/check-publish.mjs",
+    "deploy:dry": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "playwright": "^1.66.0",
+    "wrangler": "4.173.1"
+  }
+}

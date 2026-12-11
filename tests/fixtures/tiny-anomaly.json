@@ -1,0 +1,1 @@
+{"format":"image-recognition-anomaly","version":1,"input":{"name":"image","shape":[1,3,8,8]},"preprocessing":{"mean":[0,0,0],"std":[1,1,1]},"outputs":{"score":"anomaly_score","map":"anomaly_map"},"threshold":0.25}
