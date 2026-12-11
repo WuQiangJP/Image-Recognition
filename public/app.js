@@ -110,8 +110,8 @@ function ensureWorker() {
     } else if (data.type === 'error') {
       if (timeoutId) clearTimeout(timeoutId);
       timeoutId = null;
-      const imageDecodeFailed = data.code === 'image-decode';
-      if (!imageDecodeFailed) {
+      const imageProcessingFailed = data.code === 'image-decode' || data.code === 'image-preprocess';
+      if (!imageProcessingFailed) {
         ready = false;
         setStatus(modelStatus, '模型不可用', 'error');
       }

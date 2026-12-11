@@ -10,7 +10,7 @@
 
 ![PatchCore bottle 异常检测结果](docs/images/patchcore-result.png)
 
-真实 PatchCore bottle 模型在 Chromium 中本地推理合成探针图。异常分数为 `4.3908`，阈值为 `1.9728`。此图用于展示推理与热图链路，不代表真实样品准确率。
+真实 PatchCore bottle 模型在 Chromium 中本地处理 MVTec AD Bottle 真实测试图 `broken_large/000.png`，使用短边缩放后中心裁剪预处理。异常分数为 `3.4297`，阈值为 `1.9728`。样品来自 [MVTec AD](https://www.mvtec.com/company/research/datasets/mvtec-ad)，权重来自 [yandyassine/patchcore-mvtec-ad](https://huggingface.co/yandyassine/patchcore-mvtec-ad)，均按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 用于非商业用途。这是链路冒烟测试，不是准确率评估。
 
 ## 使用方式
 
@@ -24,7 +24,7 @@
 
 本地开发地址：`http://127.0.0.1:8787/`。
 
-当前已验证合成测试模型和真实 PatchCore bottle 权重的浏览器推理链路。真实权重由上游双模型合并为单模型，许可为 CC BY-NC-SA 4.0，仅用于非商业验证，未随项目分发；其结果不代表真实样品准确率。
+浏览器推理链路已用合成测试模型、真实 PatchCore bottle 权重和 5 张 MVTec AD Bottle 真实样品验证。验证权重由上游双模型临时合并而成。配置短边缩放后中心裁剪时，两张正常样品分数低于阈值，三张缺陷样品分数高于阈值。这只是 5 张样品的冒烟测试，不是准确率评估。权重和数据集按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 仅用于非商业用途；完整数据集和权重不随项目分发。首页截图按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 提供，署名见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ## 开发
 
@@ -48,6 +48,8 @@ npm run dev
 - 单文件 ONNX 模型，单个静态形状输入，计算输入最多 4,194,304 像素。
 - 固定输入输出名称，异常分数和异常热图两类输出；热图最多 4,194,304 元素，所有输出合计最多 16,777,216 元素。
 - 额外输出必须是静态数值张量并计入总元素预算；平台只请求分数和热图。
+- 预处理支持直接缩放和短边缩放后中心裁剪，配置必须与训练时一致。
+- 图片支持 PNG、JPEG、WebP、GIF，最大 20 MiB、16,777,216 原始像素；解码前按文件头检查尺寸。
 - CPU/WASM 推理；不支持用户自定义算子、外部权重、任意 URL 加载。
 - 不保证未知模型的准确率或安全性；模型来源由用户自行核对。
 

@@ -2826,6 +2826,9 @@ var LIMITS = {
   modelBytes: 256 * 1024 * 1024,
   imageBytes: 20 * 1024 * 1024,
   inputPixels: 4194304,
+  sourcePixels: 16777216,
+  preprocessPixels: 16777216,
+  preprocessShortSide: 16384,
   mapElements: 4194304,
   outputElements: 16777216
 };
@@ -2874,12 +2877,30 @@ function parseModelConfig(text) {
   const std = data.preprocessing?.std;
   if (!Array.isArray(mean) || mean.length !== 3 || !mean.every(finiteNumber)) throw new ContractError("preprocessing.mean \u65E0\u6548");
   if (!Array.isArray(std) || std.length !== 3 || !std.every((v) => finiteNumber(v) && v !== 0)) throw new ContractError("preprocessing.std \u65E0\u6548");
+  const resize = data.preprocessing?.resize ?? { mode: "direct" };
+  if (!resize || typeof resize !== "object" || Array.isArray(resize)) throw new ContractError("preprocessing.resize \u65E0\u6548");
+  if (resize.mode === "direct") {
+    if (Object.hasOwn(resize, "shortSide")) throw new ContractError("direct \u9884\u5904\u7406\u4E0D\u5141\u8BB8 shortSide");
+  } else if (resize.mode === "short-side-center-crop") {
+    if (!Number.isInteger(resize.shortSide) || resize.shortSide < Math.max(height, width)) {
+      throw new ContractError("short-side-center-crop \u7684 shortSide \u5FC5\u987B\u8986\u76D6\u6A21\u578B\u8F93\u5165\u5C3A\u5BF8");
+    }
+    if (resize.shortSide > LIMITS.preprocessShortSide) {
+      throw new ContractError(`\u9884\u5904\u7406\u77ED\u8FB9\u8D85\u8FC7\u4E0A\u9650 ${LIMITS.preprocessShortSide}`);
+    }
+  } else {
+    throw new ContractError("\u4E0D\u652F\u6301\u7684 preprocessing.resize.mode");
+  }
   if (typeof data.outputs?.score !== "string" || !data.outputs.score) throw new ContractError("outputs.score \u7F3A\u5931");
   if (typeof data.outputs?.map !== "string" || !data.outputs.map) throw new ContractError("outputs.map \u7F3A\u5931");
   if (!finiteNumber(data.threshold)) throw new ContractError("threshold \u5FC5\u987B\u662F\u6709\u9650\u6570\u503C");
   return {
     input: { name: data.input.name, height, width, shape: [1, 3, height, width] },
-    preprocessing: { mean: [...mean], std: [...std] },
+    preprocessing: {
+      mean: [...mean],
+      std: [...std],
+      resize: resize.mode === "direct" ? { mode: "direct" } : { mode: "short-side-center-crop", shortSide: resize.shortSide }
+    },
     outputs: { score: data.outputs.score, map: data.outputs.map },
     threshold: data.threshold
   };
@@ -2980,6 +3001,130 @@ function parseOutputs(outputs, dimensions, config2) {
 }
 
 // public/lib/image.js
+function readImageDimensions(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const ascii = (offset, length) => String.fromCharCode(...bytes.subarray(offset, offset + length));
+  const valid = (width, height) => {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+      throw new Error("invalid image header dimensions");
+    }
+    return { width, height };
+  };
+  if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10 && ascii(12, 4) === "IHDR") {
+    return valid(view.getUint32(16), view.getUint32(20));
+  }
+  if (bytes.length >= 10 && (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a")) {
+    return valid(view.getUint16(6, true), view.getUint16(8, true));
+  }
+  if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216) {
+    let offset = 2;
+    let orientation = 1;
+    while (offset < bytes.length) {
+      while (offset < bytes.length && bytes[offset] === 255) offset += 1;
+      if (offset >= bytes.length) break;
+      const marker = bytes[offset++];
+      if (marker === 217 || marker === 218) break;
+      if (marker === 1 || marker >= 208 && marker <= 215) continue;
+      if (offset + 2 > bytes.length) break;
+      const length = view.getUint16(offset);
+      if (length < 2 || offset + length > bytes.length) break;
+      const data = offset + 2;
+      const end = offset + length;
+      if (marker === 225 && data + 6 <= end && ascii(data, 4) === "Exif" && bytes[data + 4] === 0 && bytes[data + 5] === 0) {
+        const tiff = data + 6;
+        if (tiff + 8 <= end) {
+          const little = bytes[tiff] === 73 && bytes[tiff + 1] === 73;
+          const big = bytes[tiff] === 77 && bytes[tiff + 1] === 77;
+          const u16 = (at) => view.getUint16(at, little);
+          const u32 = (at) => view.getUint32(at, little);
+          if ((little || big) && u16(tiff + 2) === 42) {
+            const ifd = tiff + u32(tiff + 4);
+            if (ifd + 2 <= end) {
+              const count = u16(ifd);
+              for (let i = 0; i < count; i += 1) {
+                const entry = ifd + 2 + i * 12;
+                if (entry + 12 > end) break;
+                if (u16(entry) === 274 && u16(entry + 2) === 3 && u32(entry + 4) >= 1) {
+                  orientation = u16(entry + 8);
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+      if (marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207) {
+        if (data + 5 > bytes.length) break;
+        const width = view.getUint16(data + 3);
+        const height = view.getUint16(data + 1);
+        return orientation >= 5 && orientation <= 8 ? valid(height, width) : valid(width, height);
+      }
+      offset += length;
+    }
+    throw new Error("JPEG header is truncated or has no size marker");
+  }
+  if (bytes.length >= 16 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") {
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const type = ascii(offset, 4);
+      const size = view.getUint32(offset + 4, true);
+      const data = offset + 8;
+      if (data + size > bytes.length) break;
+      if (type === "VP8X" && size >= 10) {
+        return valid(
+          1 + bytes[data + 4] + (bytes[data + 5] << 8) + (bytes[data + 6] << 16),
+          1 + bytes[data + 7] + (bytes[data + 8] << 8) + (bytes[data + 9] << 16)
+        );
+      }
+      if (type === "VP8L" && size >= 5 && bytes[data] === 47) {
+        const packed = view.getUint32(data + 1, true);
+        return valid((packed & 16383) + 1, (packed >>> 14 & 16383) + 1);
+      }
+      if (type === "VP8 " && size >= 10 && bytes[data + 3] === 157 && bytes[data + 4] === 1 && bytes[data + 5] === 42) {
+        return valid(view.getUint16(data + 6, true) & 16383, view.getUint16(data + 8, true) & 16383);
+      }
+      offset = data + size + size % 2;
+    }
+    throw new Error("WebP header is truncated or unsupported");
+  }
+  throw new Error("unsupported image format or invalid header");
+}
+function planResize(sourceWidth, sourceHeight, targetWidth, targetHeight, resize, maxPixels = Infinity) {
+  if (![sourceWidth, sourceHeight, targetWidth, targetHeight].every((v) => Number.isFinite(v) && v > 0)) {
+    throw new Error("dimensions must be positive");
+  }
+  if (!resize || typeof resize !== "object") throw new Error("invalid resize preprocessing");
+  if (resize.mode === "direct") {
+    return {
+      resizeWidth: targetWidth,
+      resizeHeight: targetHeight,
+      cropX: 0,
+      cropY: 0,
+      cropWidth: targetWidth,
+      cropHeight: targetHeight
+    };
+  }
+  if (resize.mode !== "short-side-center-crop") throw new Error("unsupported resize preprocessing");
+  if (!Number.isInteger(resize.shortSide) || resize.shortSide < Math.max(targetWidth, targetHeight)) {
+    throw new Error("shortSide must cover the model input size");
+  }
+  const scale = resize.shortSide / Math.min(sourceWidth, sourceHeight);
+  const resizeWidth = Math.max(1, Math.round(sourceWidth * scale));
+  const resizeHeight = Math.max(1, Math.round(sourceHeight * scale));
+  if (resizeWidth * resizeHeight > maxPixels) throw new Error("preprocess pixel budget exceeded");
+  if (resizeWidth < targetWidth || resizeHeight < targetHeight) {
+    throw new Error("resized image cannot cover the model input size");
+  }
+  return {
+    resizeWidth,
+    resizeHeight,
+    cropX: Math.round((resizeWidth - targetWidth) / 2),
+    cropY: Math.round((resizeHeight - targetHeight) / 2),
+    cropWidth: targetWidth,
+    cropHeight: targetHeight
+  };
+}
 function preprocessRgba(rgba, width, height, mean, std) {
   if (!(rgba instanceof Uint8ClampedArray)) throw new Error("RGBA buffer required");
   if (rgba.length !== width * height * 4) throw new Error("RGBA size mismatch");
@@ -3054,21 +3199,75 @@ async function infer(imageBuffer, mimeType) {
   if (!session || !config) throw new ContractError("\u6A21\u578B\u5C1A\u672A\u52A0\u8F7D");
   const blob = new Blob([imageBuffer], { type: mimeType });
   const { width, height } = config.input;
-  let bitmap;
+  let sourceSize;
   try {
-    bitmap = await createImageBitmap(blob, {
-      resizeWidth: width,
-      resizeHeight: height,
-      resizeQuality: "high"
-    });
+    sourceSize = readImageDimensions(imageBuffer);
   } catch {
-    throw new TaskError("\u56FE\u7247\u65E0\u6CD5\u89E3\u7801\uFF0C\u8BF7\u9009\u62E9\u6709\u6548\u56FE\u7247", "image-decode");
+    throw new TaskError("\u56FE\u7247\u683C\u5F0F\u4E0D\u652F\u6301\u6216\u6587\u4EF6\u5934\u65E0\u6548\uFF0C\u8BF7\u9009\u62E9 PNG\u3001JPEG\u3001WebP \u6216 GIF", "image-decode");
+  }
+  if (sourceSize.width * sourceSize.height > LIMITS.sourcePixels) {
+    throw new TaskError(`\u56FE\u7247\u50CF\u7D20\u8D85\u8FC7\u4E0A\u9650 ${LIMITS.sourcePixels}`, "image-preprocess");
+  }
+  const resize = config.preprocessing.resize;
+  let bitmap = null;
+  let drawSource;
+  let plan;
+  if (resize.mode === "direct") {
+    try {
+      bitmap = await createImageBitmap(blob, {
+        resizeWidth: width,
+        resizeHeight: height,
+        resizeQuality: "high"
+      });
+    } catch {
+      throw new TaskError("\u56FE\u7247\u65E0\u6CD5\u89E3\u7801\uFF0C\u8BF7\u9009\u62E9\u6709\u6548\u56FE\u7247", "image-decode");
+    }
+    drawSource = bitmap;
+    plan = { cropX: 0, cropY: 0, cropWidth: width, cropHeight: height };
+  } else {
+    try {
+      plan = planResize(sourceSize.width, sourceSize.height, width, height, resize, LIMITS.preprocessPixels);
+    } catch {
+      throw new TaskError("\u56FE\u7247\u5C3A\u5BF8\u65E0\u6CD5\u5E94\u7528\u914D\u7F6E\u7684\u9884\u5904\u7406\uFF0C\u6216\u4E2D\u95F4\u56FE\u50CF\u8D85\u8FC7\u50CF\u7D20\u4E0A\u9650", "image-preprocess");
+    }
+    let source;
+    try {
+      source = await createImageBitmap(blob);
+    } catch {
+      throw new TaskError("\u56FE\u7247\u65E0\u6CD5\u89E3\u7801\uFF0C\u8BF7\u9009\u62E9\u6709\u6548\u56FE\u7247", "image-decode");
+    }
+    try {
+      if (source.width !== sourceSize.width || source.height !== sourceSize.height) {
+        throw new TaskError("\u56FE\u7247\u5C3A\u5BF8\u4E0E\u6587\u4EF6\u5934\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u9009\u62E9\u6709\u6548\u56FE\u7247", "image-decode");
+      }
+      try {
+        const resized = new OffscreenCanvas(plan.resizeWidth, plan.resizeHeight);
+        const resizedContext = resized.getContext("2d");
+        if (!resizedContext) throw new Error("2D context unavailable");
+        resizedContext.imageSmoothingEnabled = true;
+        resizedContext.imageSmoothingQuality = "high";
+        resizedContext.drawImage(source, 0, 0, plan.resizeWidth, plan.resizeHeight);
+        drawSource = resized;
+      } catch {
+        throw new TaskError("\u56FE\u7247\u9884\u5904\u7406\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u56FE\u7247\u5C3A\u5BF8\u6216\u66F4\u6362\u56FE\u7247", "image-preprocess");
+      }
+    } finally {
+      source.close();
+    }
   }
   try {
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    const pixels = ctx.getImageData(0, 0, width, height).data;
+    let pixels;
+    try {
+      const canvas = new OffscreenCanvas(width, height);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("2D context unavailable");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(drawSource, plan.cropX, plan.cropY, plan.cropWidth, plan.cropHeight, 0, 0, width, height);
+      pixels = ctx.getImageData(0, 0, width, height).data;
+    } catch {
+      throw new TaskError("\u56FE\u7247\u9884\u5904\u7406\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u56FE\u7247\u5C3A\u5BF8\u6216\u66F4\u6362\u56FE\u7247", "image-preprocess");
+    }
     const tensor = preprocessRgba(pixels, width, height, config.preprocessing.mean, config.preprocessing.std);
     const feeds = { [config.input.name]: new pe("float32", tensor, config.input.shape) };
     const results = await session.run(feeds, [config.outputs.score, config.outputs.map]);
@@ -3092,7 +3291,7 @@ async function infer(imageBuffer, mimeType) {
       elapsedMs: performance.now() - startedAt
     }, [heat.buffer]);
   } finally {
-    bitmap.close();
+    bitmap?.close();
   }
 }
 self.onmessage = async (event) => {

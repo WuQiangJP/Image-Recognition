@@ -1,6 +1,6 @@
 import * as ort from 'onnxruntime-web/wasm';
 import { ContractError, LIMITS, parseModelConfig, parseOutputs, validateMetadata, validateOutputMetadata } from '../lib/contract.js';
-import { preprocessRgba, heatmapRgba } from '../lib/image.js';
+import { preprocessRgba, heatmapRgba, planResize, readImageDimensions } from '../lib/image.js';
 
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = new URL('../vendor/ort/', self.location.href).href;
@@ -48,21 +48,76 @@ async function infer(imageBuffer, mimeType) {
   if (!session || !config) throw new ContractError('模型尚未加载');
   const blob = new Blob([imageBuffer], { type: mimeType });
   const { width, height } = config.input;
-  let bitmap;
+  let sourceSize;
   try {
-    bitmap = await createImageBitmap(blob, {
-      resizeWidth: width,
-      resizeHeight: height,
-      resizeQuality: 'high'
-    });
+    sourceSize = readImageDimensions(imageBuffer);
   } catch {
-    throw new TaskError('图片无法解码，请选择有效图片', 'image-decode');
+    throw new TaskError('图片格式不支持或文件头无效，请选择 PNG、JPEG、WebP 或 GIF', 'image-decode');
+  }
+  if (sourceSize.width * sourceSize.height > LIMITS.sourcePixels) {
+    throw new TaskError(`图片像素超过上限 ${LIMITS.sourcePixels}`, 'image-preprocess');
+  }
+
+  const resize = config.preprocessing.resize;
+  let bitmap = null;
+  let drawSource;
+  let plan;
+  if (resize.mode === 'direct') {
+    try {
+      bitmap = await createImageBitmap(blob, {
+        resizeWidth: width,
+        resizeHeight: height,
+        resizeQuality: 'high'
+      });
+    } catch {
+      throw new TaskError('图片无法解码，请选择有效图片', 'image-decode');
+    }
+    drawSource = bitmap;
+    plan = { cropX: 0, cropY: 0, cropWidth: width, cropHeight: height };
+  } else {
+    try {
+      plan = planResize(sourceSize.width, sourceSize.height, width, height, resize, LIMITS.preprocessPixels);
+    } catch {
+      throw new TaskError('图片尺寸无法应用配置的预处理，或中间图像超过像素上限', 'image-preprocess');
+    }
+    let source;
+    try {
+      source = await createImageBitmap(blob);
+    } catch {
+      throw new TaskError('图片无法解码，请选择有效图片', 'image-decode');
+    }
+    try {
+      if (source.width !== sourceSize.width || source.height !== sourceSize.height) {
+        throw new TaskError('图片尺寸与文件头不一致，请选择有效图片', 'image-decode');
+      }
+      try {
+        const resized = new OffscreenCanvas(plan.resizeWidth, plan.resizeHeight);
+        const resizedContext = resized.getContext('2d');
+        if (!resizedContext) throw new Error('2D context unavailable');
+        resizedContext.imageSmoothingEnabled = true;
+        resizedContext.imageSmoothingQuality = 'high';
+        resizedContext.drawImage(source, 0, 0, plan.resizeWidth, plan.resizeHeight);
+        drawSource = resized;
+      } catch {
+        throw new TaskError('图片预处理失败，请检查图片尺寸或更换图片', 'image-preprocess');
+      }
+    } finally {
+      source.close();
+    }
   }
   try {
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    const pixels = ctx.getImageData(0, 0, width, height).data;
+    let pixels;
+    try {
+      const canvas = new OffscreenCanvas(width, height);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('2D context unavailable');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(drawSource, plan.cropX, plan.cropY, plan.cropWidth, plan.cropHeight, 0, 0, width, height);
+      pixels = ctx.getImageData(0, 0, width, height).data;
+    } catch {
+      throw new TaskError('图片预处理失败，请检查图片尺寸或更换图片', 'image-preprocess');
+    }
     const tensor = preprocessRgba(pixels, width, height, config.preprocessing.mean, config.preprocessing.std);
     const feeds = { [config.input.name]: new ort.Tensor('float32', tensor, config.input.shape) };
     const results = await session.run(feeds, [config.outputs.score, config.outputs.map]);
@@ -86,7 +141,7 @@ async function infer(imageBuffer, mimeType) {
       elapsedMs: performance.now() - startedAt
     }, [heat.buffer]);
   } finally {
-    bitmap.close();
+    bitmap?.close();
   }
 }
 

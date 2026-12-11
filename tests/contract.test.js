@@ -27,6 +27,38 @@ test('parseModelConfig accepts a valid static RGB contract', () => {
   assert.equal(cfg.threshold, 0.3);
 });
 
+test('parseModelConfig defaults to direct resize when resize is omitted', () => {
+  const cfg = parseModelConfig(JSON.stringify(base));
+  assert.deepEqual(cfg.preprocessing.resize, { mode: 'direct' });
+});
+
+test('parseModelConfig accepts short-side-center-crop preprocessing', () => {
+  const cfg = parseModelConfig(JSON.stringify({
+    ...base,
+    preprocessing: {
+      ...base.preprocessing,
+      resize: { mode: 'short-side-center-crop', shortSide: 16 }
+    }
+  }));
+  assert.deepEqual(cfg.preprocessing.resize, { mode: 'short-side-center-crop', shortSide: 16 });
+});
+
+test('parseModelConfig rejects invalid resize preprocessing', () => {
+  const invalidResizeValues = [
+    { mode: 'unknown' },
+    { mode: 'short-side-center-crop' },
+    { mode: 'short-side-center-crop', shortSide: 0 },
+    { mode: 'short-side-center-crop', shortSide: 7 },
+    { mode: 'short-side-center-crop', shortSide: 16_385 }
+  ];
+  for (const resize of invalidResizeValues) {
+    assert.throws(() => parseModelConfig(JSON.stringify({
+      ...base,
+      preprocessing: { ...base.preprocessing, resize }
+    })), /resize|预处理|shortSide|短边/);
+  }
+});
+
 test('parseModelConfig rejects an unsupported format', () => {
   assert.throws(() => parseModelConfig(JSON.stringify({ ...base, format: 'other' })), ContractError);
 });

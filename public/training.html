@@ -27,7 +27,7 @@
           <p>用于快速体验检测和热图。模型由上游作者准备，本站不参与训练。</p>
           <p><a href="https://huggingface.co/yandyassine/patchcore-mvtec-ad">PatchCore 浏览器 ONNX 权重</a><br>
           <a href="https://github.com/yandouziyassine/COMPUTER-VISION-PROJECT-LIBRARY">上游代码仓库</a></p>
-          <p class="small">权重为 CC BY-NC-SA 4.0，仅限非商业使用。上游是双模型流程，预处理为短边缩放加中心裁剪，不能直接符合本站契约。</p>
+          <p class="small">权重为 CC BY-NC-SA 4.0，仅限非商业使用。上游是双模型流程，预处理为短边缩放 256 后中心裁剪 224；包装为单模型后，请在 JSON 中配置相同的 <code>resize</code>。</p>
         </article>
         <article>
           <h3>自己训练</h3>
@@ -124,7 +124,8 @@ engine.fit(model=model, datamodule=datamodule)</code></pre>
   },
   "preprocessing": {
     "mean": [0.485, 0.456, 0.406],
-    "std": [0.229, 0.224, 0.225]
+    "std": [0.229, 0.224, 0.225],
+    "resize": { "mode": "short-side-center-crop", "shortSide": 256 }
   },
   "outputs": {
     "score": "anomaly_score",
@@ -134,6 +135,7 @@ engine.fit(model=model, datamodule=datamodule)</code></pre>
 }</code></pre>
         </div>
       </div>
+      <p><code>preprocessing.resize</code> 省略时为 <code>direct</code>。PatchCore 224×224 模型使用 <code>short-side-center-crop</code> 并把 <code>shortSide</code> 设为 256；必须与训练预处理一致。</p>
       <p><a href="./docs/model-contract.md">查看完整模型契约 v1</a></p>
     </section>
 

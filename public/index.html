@@ -56,10 +56,10 @@
         <span class="status-pill" id="infer-status" data-state="idle">等待图片</span>
       </div>
       <label class="image-drop" id="image-drop" for="image-input">
-        <input id="image-input" type="file" accept="image/*" disabled>
+        <input id="image-input" type="file" accept=".png,.jpg,.jpeg,.webp,.gif" disabled>
         <span class="image-prompt">
           <strong>选择一张待检图片</strong>
-          <span>支持浏览器可解码的常见图片格式，最大 20 MiB</span>
+          <span>支持 PNG、JPEG、WebP、GIF，最大 20 MiB、16.7 MP</span>
         </span>
       </label>
       <div class="progress" id="progress" hidden>

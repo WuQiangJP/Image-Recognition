@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-基础版已完成本地实现与浏览器验证；已用真实 PatchCore bottle 权重验证推理链路，第三次审计的低危问题已修复并完成重新审计，已备份到 GitHub 公共仓库，并部署到 Cloudflare 自定义域 `ir.darkdragon.me`。线上 HTTPS、HTTP→HTTPS 跳转、静态资源、安全响应头和真实 PatchCore 推理均已通过验证；尚未用真实产品样品验证检出准确率。
+基础版已完成本地实现与浏览器验证；已用真实 PatchCore bottle 权重和 5 张 MVTec AD Bottle 真实样品验证推理链路，第三次审计的低危问题已修复并完成重新审计，已备份到 GitHub 公共仓库，并部署到 Cloudflare 自定义域 `ir.darkdragon.me`。2026-12-12 新增并部署 `direct` 与 `short-side-center-crop` 两种预处理配置；新预处理直接处理 900×900 原图后，两张正常样品和三张缺陷样品均判定正确。随后按独立审计意见，在图片解码前按文件头校验尺寸并限制原始图像像素，统一将画布操作错误归类为可恢复的预处理失败。当前 Cloudflare 版本为 `f23754d9-f66e-4ec1-9a4a-9ba28107967a`，线上 HTTPS、HTTP→HTTPS 跳转、静态资源、安全响应头和真实 PatchCore 推理均已通过验证。当前只完成 5 张样品的链路冒烟测试，尚未完成真实产品样品的检出率、漏检率与误报率评估。
 
 ## 进行中
 
@@ -22,6 +22,12 @@
 - 是否需要更多可视化选项
 
 ## 最近完成
+
+- 2026-12-12 04:04 修复独立审计发现的图片资源边界与错误分类问题：支持 PNG、JPEG、WebP、GIF，解码前按文件头读取尺寸并限制原始图像最多 16,777,216 像素；JPEG EXIF 旋转方向同步到尺寸计算；预处理中间图像仍限制 16,777,216 像素；OffscreenCanvas 创建、绘制和读取失败统一归类为 `image-preprocess`，保持模型就绪并可立即重试。新增文件头解析、EXIF 方向、超限尺寸和预处理失败恢复回归，32 项单元测试与 14 项浏览器回归全部通过。Cloudflare 部署版本 `f23754d9-f66e-4ec1-9a4a-9ba28107967a`；线上 16 个可访问静态资源与本地逐字节一致，HTTP 301 跳转保留路径和查询参数，安全头与 `no-transform` 通过。线上 5 张 900×900 真实样品结果保持为 train-good 1.1710、test-good 1.3022 正常，broken-large 3.4297、broken-small 2.6460、contamination 3.1387 异常，阈值 1.9728；无外部请求、无应用存储写入。已用该版本重新生成真实 MVTec 缺陷样品首页截图，并按 CC BY-NC-SA 4.0 补齐直接许可链接；本地 README 首页图片已替换，待提交并推送
+
+- 2026-12-12 03:48 完成预处理配置扩展与真实样品回归：JSON 新增 `preprocessing.resize`，支持 `direct`（默认）和 `short-side-center-crop`，中间图像上限 16,777,216 像素；Worker 在本地完成缩放和中心裁剪，预处理失败保持模型就绪。29 项单元测试与 12 项浏览器回归全部通过，发布检查和 dry-run 通过。Cloudflare 部署版本 `0119810c-ad7a-4998-9055-e739fdf4f6ce`；线上 16 个可访问静态资源与本地逐字节一致，HTTP 301 跳转保留路径和查询参数。新配置直接处理 900×900 原图：train-good 1.1710、test-good 1.3022 判正常，broken-large 3.4297、broken-small 2.6460、contamination 3.1387 判异常，阈值 1.9728；无外部请求、无应用存储写入。本地 README 首页效果图已替换为本次线上真实 MVTec 缺陷样品截图，并按 CC BY-NC-SA 4.0 补充来源与使用限制，待提交并推送
+
+- 2026-12-12 03:22 用 MVTec AD 官方 Bottle 真实样品在线上完成 PatchCore 链路测试：直接加载 900×900 原图时，本站直接缩放到 224×224，train-good 分数 2.2689、test-good 2.4442、broken-large 3.3058、broken-small 2.3389、contamination 2.9608，阈值 1.9728，两个正常样品均被误报；按上游短边缩放 256 后中心裁剪 224 预处理，train-good 1.1375、test-good 1.3013 判为正常，broken-large 3.3842、broken-small 2.6681、contamination 3.1328 判为异常。确认预处理必须与训练保持一致；数据集仅用于本地非商业验证，未进入发布面或 Git
 
 - 2026-12-12 02:48 GitHub 首页增加实际检测效果图：从线上真实 PatchCore 推理结果裁剪 `docs/images/patchcore-result.png`，英文、中文、日文 README 均加入示例图和“合成探针图、不代表真实样品准确率”说明；本地图片与文档链接检查通过
 - 2026-12-12 02:37 验证 Always Use HTTPS 已生效：`http://ir.darkdragon.me/`、带路径与查询参数的 `/training.html?lang=zh&from=test`、带查询参数的 Worker 资源均返回 301，并完整保留路径和查询参数；HTTPS 首页仍为 200，HTML 与本地字节一致，CSP、nosniff、no-transform 生效且未注入第三方分析脚本

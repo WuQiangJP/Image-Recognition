@@ -18,7 +18,7 @@
 - [对应 GitHub 代码](https://github.com/yandouziyassine/COMPUTER-VISION-PROJECT-LIBRARY)
 - 权重许可：CC BY-NC-SA 4.0，仅限非商业使用
 - 上游模型拆分为骨干模型和每类别 kNN 模型，约 100 MB
-- 预处理为“缩放短边到 256 + 中心裁剪 224”，与本项目“直接缩放到模型尺寸”不同
+- 预处理为“缩放短边到 256 + 中心裁剪 224”；本站可通过 `preprocessing.resize` 配置该方式
 - 上游模型有两个 ONNX 文件，输出也分成特征、热图和分数，**不能直接作为本站单模型契约加载**；必须重新包装为单个模型并核对预处理
 
 ### 2. 使用上游项目训练自己的模型
@@ -170,7 +170,8 @@ model.json
   },
   "preprocessing": {
     "mean": [0.485, 0.456, 0.406],
-    "std": [0.229, 0.224, 0.225]
+    "std": [0.229, 0.224, 0.225],
+    "resize": { "mode": "short-side-center-crop", "shortSide": 256 }
   },
   "outputs": {
     "score": "anomaly_score",
@@ -190,9 +191,18 @@ model.json
 | `input.shape` | 必须是静态 `[1,3,H,W]` |
 | `preprocessing.mean` | 三个通道的归一化均值 |
 | `preprocessing.std` | 三个通道的归一化标准差 |
+| `preprocessing.resize` | 可选；`direct` 或 `short-side-center-crop`，省略时为 `direct` |
 | `outputs.score` | ONNX 异常分数输出名称 |
 | `outputs.map` | ONNX 热图输出名称 |
 | `threshold` | 独立验证后确定的异常判定阈值 |
+
+PatchCore 的 224×224 模型应配置：
+
+```json
+"resize": { "mode": "short-side-center-crop", "shortSide": 256 }
+```
+
+如果训练时直接缩放到模型尺寸，则使用 `{ "mode": "direct" }` 或省略该字段。预处理不一致可能造成正常样品误报。
 
 完整规范见 [模型契约](model-contract.md)。
 

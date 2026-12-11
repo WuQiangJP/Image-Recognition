@@ -11,6 +11,9 @@ const LIMITS = {
   modelBytes: 256 * 1024 * 1024,
   imageBytes: 20 * 1024 * 1024,
   inputPixels: 4_194_304,
+  sourcePixels: 16_777_216,
+  preprocessPixels: 16_777_216,
+  preprocessShortSide: 16_384,
   mapElements: 4_194_304,
   outputElements: 16_777_216
 };
@@ -52,12 +55,30 @@ export function parseModelConfig(text) {
   const std = data.preprocessing?.std;
   if (!Array.isArray(mean) || mean.length !== 3 || !mean.every(finiteNumber)) throw new ContractError('preprocessing.mean 无效');
   if (!Array.isArray(std) || std.length !== 3 || !std.every((v) => finiteNumber(v) && v !== 0)) throw new ContractError('preprocessing.std 无效');
+  const resize = data.preprocessing?.resize ?? { mode: 'direct' };
+  if (!resize || typeof resize !== 'object' || Array.isArray(resize)) throw new ContractError('preprocessing.resize 无效');
+  if (resize.mode === 'direct') {
+    if (Object.hasOwn(resize, 'shortSide')) throw new ContractError('direct 预处理不允许 shortSide');
+  } else if (resize.mode === 'short-side-center-crop') {
+    if (!Number.isInteger(resize.shortSide) || resize.shortSide < Math.max(height, width)) {
+      throw new ContractError('short-side-center-crop 的 shortSide 必须覆盖模型输入尺寸');
+    }
+    if (resize.shortSide > LIMITS.preprocessShortSide) {
+      throw new ContractError(`预处理短边超过上限 ${LIMITS.preprocessShortSide}`);
+    }
+  } else {
+    throw new ContractError('不支持的 preprocessing.resize.mode');
+  }
   if (typeof data.outputs?.score !== 'string' || !data.outputs.score) throw new ContractError('outputs.score 缺失');
   if (typeof data.outputs?.map !== 'string' || !data.outputs.map) throw new ContractError('outputs.map 缺失');
   if (!finiteNumber(data.threshold)) throw new ContractError('threshold 必须是有限数值');
   return {
     input: { name: data.input.name, height, width, shape: [1, 3, height, width] },
-    preprocessing: { mean: [...mean], std: [...std] },
+    preprocessing: {
+      mean: [...mean],
+      std: [...std],
+      resize: resize.mode === 'direct' ? { mode: 'direct' } : { mode: 'short-side-center-crop', shortSide: resize.shortSide }
+    },
     outputs: { score: data.outputs.score, map: data.outputs.map },
     threshold: data.threshold
   };

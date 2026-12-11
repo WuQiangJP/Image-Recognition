@@ -4,11 +4,13 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdir, open, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { chromium } from 'playwright';
 
 const root = resolve(import.meta.dirname, '..');
 const fixtures = join(root, 'tests', 'fixtures');
 const config = join(fixtures, 'tiny-anomaly.json');
+const shortSideConfig = join(fixtures, 'tiny-anomaly-short-side.json');
 const tinyModel = join(fixtures, 'tiny-anomaly.onnx');
 const probeImage = join(fixtures, 'probe.png');
 const invalidImage = join(fixtures, 'invalid.png');
@@ -77,10 +79,93 @@ async function openPage(t, { viewport } = {}) {
   return { page, errors, requests };
 }
 
-async function loadModel(page, model = tinyModel) {
+async function loadModel(page, model = tinyModel, configPath = config) {
   await page.setInputFiles('#model-input', model);
-  await page.setInputFiles('#config-input', config);
+  await page.setInputFiles('#config-input', configPath);
   await page.waitForFunction(() => globalThis.__IR_TEST__?.ready, null, { timeout: 30_000 });
+}
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const name = Buffer.from(type, 'ascii');
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(Buffer.concat([name, data])));
+  return Buffer.concat([length, name, data, checksum]);
+}
+
+function makeBorderPng() {
+  const width = 16;
+  const height = 16;
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * (width * 4 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const offset = row + 1 + x * 4;
+      const center = x >= 4 && x < 12 && y >= 4 && y < 12;
+      raw[offset] = center ? 255 : 0;
+      raw[offset + 1] = center ? 255 : 0;
+      raw[offset + 2] = center ? 255 : 0;
+      raw[offset + 3] = 255;
+    }
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
+function makeSolidPng(width, height) {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * (width * 4 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < width; x += 1) raw[row + 1 + x * 4 + 3] = 255;
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
+function makeDimensionOnlyPng(width, height) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(Buffer.alloc(5))),
+    pngChunk('IEND', Buffer.alloc(0))
+  ]);
 }
 
 async function createSparseFile(path, size) {
@@ -131,12 +216,54 @@ test('browser integration regressions', { timeout: 180_000 }, async (t) => {
     });
   });
 
+  await t.test('short-side-center-crop preprocessing changes the tensor before inference', async (t) => {
+    const { page, errors } = await openPage(t);
+    const image = { name: 'border.png', mimeType: 'image/png', buffer: makeBorderPng() };
+    await loadModel(page);
+    await infer(page, image);
+    const directScore = Number(await page.locator('#score').textContent());
+
+    await loadModel(page, tinyModel, shortSideConfig);
+    await infer(page, image);
+    const croppedScore = Number(await page.locator('#score').textContent());
+    assert.ok(croppedScore > directScore + 0.1, `expected ${croppedScore} > ${directScore} + 0.1`);
+    assert.ok(croppedScore > 0.3, `expected center crop score ${croppedScore} > 0.3`);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('oversized source dimensions are rejected before decode and keep the model ready', async (t) => {
+    const { page, errors } = await openPage(t);
+    const image = { name: 'huge-dimensions.png', mimeType: 'image/png', buffer: makeDimensionOnlyPng(10_000, 10_000) };
+    await loadModel(page, tinyModel, shortSideConfig);
+    await page.setInputFiles('#image-input', image);
+    const message = await waitForError(page);
+    assert.match(message, /像素|pixel/);
+    assert.equal(await page.evaluate(() => globalThis.__IR_TEST__.ready), true);
+    await infer(page, { name: 'border.png', mimeType: 'image/png', buffer: makeBorderPng() });
+    assert.equal(await page.locator('#infer-status').textContent(), '检测完成');
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('preprocessing budget failure keeps the model ready for an immediate retry', async (t) => {
+    const { page, errors } = await openPage(t);
+    const image = { name: 'tall.png', mimeType: 'image/png', buffer: makeSolidPng(1, 100_000) };
+    await loadModel(page, tinyModel, shortSideConfig);
+    await page.setInputFiles('#image-input', image);
+    const message = await waitForError(page);
+    assert.match(message, /预处理|像素|pixel/);
+    assert.equal(await page.evaluate(() => globalThis.__IR_TEST__.ready), true);
+    assert.equal(await page.locator('#model-status').textContent(), '模型已就绪');
+    await infer(page, { name: 'border.png', mimeType: 'image/png', buffer: makeBorderPng() });
+    assert.equal(await page.locator('#infer-status').textContent(), '检测完成');
+    assert.deepEqual(errors, []);
+  });
+
   await t.test('invalid image keeps the model ready for an immediate retry', async (t) => {
     const { page, errors } = await openPage(t);
     await loadModel(page);
     await page.setInputFiles('#image-input', invalidImage);
     const message = await waitForError(page);
-    assert.match(message, /decode|解码/);
+    assert.match(message, /decode|解码|格式|文件头/);
     assert.equal(await page.evaluate(() => globalThis.__IR_TEST__.ready), true);
     assert.equal(await page.locator('#model-status').textContent(), '模型已就绪');
     assert.equal(await page.locator('#image-input').isEnabled(), true);
