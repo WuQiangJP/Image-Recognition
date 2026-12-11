@@ -6,6 +6,12 @@ Run ONNX anomaly detection models locally in the browser and visualize anomaly s
 
 Live demo: <https://ir.darkdragon.me/>
 
+## Example Result
+
+![PatchCore bottle anomaly detection result](docs/images/patchcore-result.png)
+
+Real PatchCore bottle model running locally in Chromium with a synthetic probe image. The score is `4.3908` and the threshold is `1.9728`. This demonstrates the inference and heatmap pipeline, not accuracy on real samples.
+
 ## Usage
 
 1. Prepare one `.onnx` model and one `.json` configuration file according to the [model contract](docs/model-contract.md).

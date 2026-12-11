@@ -2,14 +2,14 @@
 
 ## 当前状态
 
-基础版已完成本地实现与浏览器验证；已用真实 PatchCore bottle 权重验证推理链路，第三次审计的低危问题已修复并完成重新审计，已备份到 GitHub 公共仓库，并部署到 Cloudflare 自定义域 `ir.darkdragon.me`。线上 HTTPS、静态资源、安全响应头和真实 PatchCore 推理已通过验证；HTTP→HTTPS 跳转尚未配置，尚未用真实产品样品验证检出准确率。
+基础版已完成本地实现与浏览器验证；已用真实 PatchCore bottle 权重验证推理链路，第三次审计的低危问题已修复并完成重新审计，已备份到 GitHub 公共仓库，并部署到 Cloudflare 自定义域 `ir.darkdragon.me`。线上 HTTPS、HTTP→HTTPS 跳转、静态资源、安全响应头和真实 PatchCore 推理均已通过验证；尚未用真实产品样品验证检出准确率。
 
 ## 进行中
 
 - [ ] 用真实产品模型和样品验证漏检率、误检率与阈值
 - [x] 决定静态托管发布方式（Cloudflare Static Assets），配置见 `wrangler.jsonc`
 - [x] 发布后复验缓存、安全响应头与线上资源
-- [ ] 配置 HTTP→HTTPS 跳转（当前 HTTP 返回 200；需要 Zone Settings 或等效规则权限）
+- [x] 配置并验证 HTTP→HTTPS 跳转（Always Use HTTPS 已手动开启）
 
 ## 下一步
 
@@ -23,6 +23,8 @@
 
 ## 最近完成
 
+- 2026-12-12 02:48 GitHub 首页增加实际检测效果图：从线上真实 PatchCore 推理结果裁剪 `docs/images/patchcore-result.png`，英文、中文、日文 README 均加入示例图和“合成探针图、不代表真实样品准确率”说明；本地图片与文档链接检查通过
+- 2026-12-12 02:37 验证 Always Use HTTPS 已生效：`http://ir.darkdragon.me/`、带路径与查询参数的 `/training.html?lang=zh&from=test`、带查询参数的 Worker 资源均返回 301，并完整保留路径和查询参数；HTTPS 首页仍为 200，HTML 与本地字节一致，CSP、nosniff、no-transform 生效且未注入第三方分析脚本
 - 2026-12-12 02:31 部署到 Cloudflare 自定义域 `ir.darkdragon.me`，Worker `image-recognition` 当前版本 `eef6a656-d467-432d-832f-811697ff0ab3`。使用 asset-only 发布，无 D1/KV/R2/Workers AI、无全局 `run_worker_first`、关闭 source maps 与 observability；新增 `_headers` 设置 CSP、nosniff、no-referrer、DENY 和 `no-transform`，线上 HTML 与本地字节一致且未注入 Cloudflare Insights。DNS、TLS、HTTPS、静态资源字节和真实 PatchCore 推理均通过：分数 4.3908、阈值 1.9728、热图峰值 4.2778、耗时 2990 ms，无外部请求、无应用存储写入。HTTP 当前返回 200，跳转待配置
 - 2026-12-12 02:15 仓库首页多语言化：`README.md` 改为英文首页，新增 `README.zh-CN.md` 与 `README.ja.md`，三个页面互相提供 English／中文／日本語 链接；本地文档链接检查通过
 - 2026-12-12 02:08 GitHub 公共仓库备份完成：`https://github.com/WuQiangJP/Image-Recognition`，默认分支 `main`，首次发布提交 `ee2b22b`。公开前完成全文密钥、绝对路径、环境文件和发布面检查；远端 49 个文件与本地提交逐路径、逐 blob SHA-256 一致，未包含 `.tmp/`、依赖目录、真实模型或凭据

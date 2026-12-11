@@ -6,6 +6,12 @@
 
 在线演示：<https://ir.darkdragon.me/>
 
+## 检测效果示例
+
+![PatchCore bottle 异常检测结果](docs/images/patchcore-result.png)
+
+真实 PatchCore bottle 模型在 Chromium 中本地推理合成探针图。异常分数为 `4.3908`，阈值为 `1.9728`。此图用于展示推理与热图链路，不代表真实样品准确率。
+
 ## 使用方式
 
 1. 按 [模型契约](docs/model-contract.md) 准备一个 `.onnx` 模型和一个 `.json` 配置。

@@ -6,6 +6,12 @@
 
 デモサイト：<https://ir.darkdragon.me/>
 
+## 検出結果の例
+
+![PatchCore bottle の異常検出結果](docs/images/patchcore-result.png)
+
+実際の PatchCore bottle モデルを Chromium 内でローカル実行し、合成プローブ画像を処理した結果です。異常スコアは `4.3908`、しきい値は `1.9728` です。これは推論とヒートマップの経路を示すものであり、実サンプル上の精度を表すものではありません。
+
 ## 使い方
 
 1. [モデル契約](docs/model-contract.md) に従って、`.onnx` モデル 1 つと `.json` 設定ファイル 1 つを用意します。
